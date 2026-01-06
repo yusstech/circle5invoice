@@ -1,0 +1,185 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// User management
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  passwordHash  String
+  role          UserRole  @default(USER)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  invoices      Invoice[]
+  clients       Client[]
+  auditLogs     AuditLog[]
+
+  @@index([email])
+  @@map("users")
+}
+
+enum UserRole {
+  ADMIN
+  USER
+}
+
+// Client management
+model Client {
+  id              String    @id @default(cuid())
+  name            String
+  email           String
+  phone           String?
+  address         String?
+  city            String?
+  state           String?
+  zipCode         String?
+  country         String    @default("USA")
+  taxId           String?
+  notes           String?
+  isActive        Boolean   @default(true)
+
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  createdBy       User      @relation(fields: [createdById], references: [id])
+  createdById     String
+
+  invoices        Invoice[]
+
+  @@index([email])
+  @@index([name])
+  @@index([createdById])
+  @@map("clients")
+}
+
+// Invoice management
+model Invoice {
+  id              String          @id @default(cuid())
+  invoiceNumber   String          @unique
+
+  // Client information
+  client          Client          @relation(fields: [clientId], references: [id])
+  clientId        String
+
+  // Dates
+  issueDate       DateTime        @default(now())
+  dueDate         DateTime
+  paidDate        DateTime?
+
+  // Status
+  status          InvoiceStatus   @default(PENDING)
+
+  // Financial details
+  subtotal        Decimal         @db.Decimal(10, 2)
+  taxRate         Decimal         @db.Decimal(5, 2) @default(0)
+  taxAmount       Decimal         @db.Decimal(10, 2) @default(0)
+  total           Decimal         @db.Decimal(10, 2)
+
+  // Payment terms
+  paymentTerms    String?
+  notes           String?
+
+  // Line items
+  lineItems       LineItem[]
+
+  // Audit trail
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  createdBy       User            @relation(fields: [createdById], references: [id])
+  createdById     String
+
+  auditLogs       AuditLog[]
+
+  @@index([invoiceNumber])
+  @@index([clientId])
+  @@index([status])
+  @@index([issueDate])
+  @@index([dueDate])
+  @@index([createdById])
+  @@map("invoices")
+}
+
+enum InvoiceStatus {
+  DRAFT
+  PENDING
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+// Line items for invoices
+model LineItem {
+  id          String    @id @default(cuid())
+  invoice     Invoice   @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  invoiceId   String
+
+  description String
+  quantity    Decimal   @db.Decimal(10, 2)
+  unitPrice   Decimal   @db.Decimal(10, 2)
+  amount      Decimal   @db.Decimal(10, 2)
+
+  order       Int
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([invoiceId])
+  @@map("line_items")
+}
+
+// Audit trail for compliance and tracking
+model AuditLog {
+  id          String       @id @default(cuid())
+
+  entity      String
+  entityId    String
+  action      AuditAction
+
+  // Changes made
+  changes     Json?
+
+  // Who and when
+  user        User?        @relation(fields: [userId], references: [id])
+  userId      String?
+  ipAddress   String?
+  userAgent   String?
+
+  createdAt   DateTime     @default(now())
+
+  invoice     Invoice?     @relation(fields: [invoiceId], references: [id])
+  invoiceId   String?
+
+  @@index([entity, entityId])
+  @@index([userId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  STATUS_CHANGE
+  PDF_GENERATED
+  EMAIL_SENT
+}
+
+// Invoice number sequence for guaranteed uniqueness
+model InvoiceSequence {
+  id            Int       @id @default(autoincrement())
+  currentNumber Int       @default(1000)
+  prefix        String    @default("INV")
+  year          Int       @unique
+  updatedAt     DateTime  @updatedAt
+
+  @@map("invoice_sequences")
+}
